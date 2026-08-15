@@ -35,7 +35,7 @@
 
 | الفئة | ما يدخل MVP |
 |---|---|
-| Must Have | YAML configuration versioned، command/path resolution، environment-name checks، cwd/root validation، stdio launch probe، HTTP reachability probe، bounded initialize/health handshake، structured reason codes، redacted stdout/stderr، deterministic JSON bundle، SHA-256 manifest، CLI exit codes، tests وCI |
+| Must Have | YAML configuration versioned، command/path resolution، environment-name checks، cwd/root validation، stdio launch probe، HTTP reachability probe، structured reason codes، redacted stdout/stderr، deterministic JSON bundle، SHA-256 manifest، CLI exit codes، tests وCI. MCP initialize/health handshake مخطط لاحقًا وليس مثبتًا في 0.1.x. |
 | Should Have | WSL/Windows boundary hints، Node/Python runtime diagnostics، remediation suggestions، SARIF summary، bundle verification، fixture servers محلية |
 | Could Have | VS Code problem matcher، GitHub issue template export، matrix over multiple runtime profiles، plugin adapters للـhosts |
 | Future | host-specific adapters، signed attestations، OpenTelemetry integration، remote team store، dashboard، automated side-effect tool calls |
@@ -84,7 +84,7 @@
 
 **Context:** MCP tools قد تنفذ كودًا أو تصل إلى بيانات، والمواصفة تطلب consent وتحذر من tool safety.
 
-**Decision:** MVP يختبر launch/transport/initialize وقراءة metadata المسموح بها فقط. لا ينفذ `tools/call` تلقائيًا، ولا يعيد أي side effect أثناء replay أو bundle creation.
+**Decision:** MVP يختبر launch وtransport فقط؛ initialize/health handshake وقراءة metadata المسموح بها مخططان لاحقًا. لا ينفذ `tools/call` تلقائيًا، ولا يعيد أي side effect أثناء replay أو bundle creation.
 
 ## المعمارية المنطقية
 
@@ -96,7 +96,7 @@ flowchart TD
   APP --> RES[Command resolver]
   APP --> PROC[Safe process probe]
   APP --> HTTP[HTTP transport probe]
-  APP --> MCP[MCP handshake adapter]
+  APP -. planned .-> MCP[MCP handshake adapter]
   APP --> DIAG[Reason-code classifier]
   DIAG --> REDACT[Redaction boundary]
   REDACT --> BUNDLE[Evidence bundle writer]
@@ -121,8 +121,7 @@ transport:
   kind: stdio
   argv: [python, examples/fixture_server.py]
   cwd: .
-  env:
-    required: [PATH]
+  env_required: [PATH]
   timeout_seconds: 5
   max_output_bytes: 1048576
 policy:
@@ -204,4 +203,4 @@ HTTP targets تستخدم `url` و`headers_env` بدل القيم السرية. 
 
 ## معيار قبول MVP
 
-لن يبدأ البناء قبل اعتماد هذا التصميم داخليًا. ويُعد MVP مقبولًا فقط إذا أمكن من checkout نظيف: تثبيت الحزمة، إنشاء fixture stdio وfixture HTTP محليين، تشغيل check ناجح، الحصول على فشل مصطنع لكل فئة أساسية، قراءة سبب واضح، التحقق من manifest، وتشغيل كل quality gates دون Docker أو خدمة خارجية.
+يُعد الإصدار الحالي مقبولًا فقط إذا أمكن من checkout نظيف: تثبيت الحزمة، إنشاء fixture stdio وfixture HTTP محليين، تشغيل check ناجح، الحصول على فشل مصطنع لكل فئة أساسية، قراءة سبب واضح، التحقق من manifest، وتشغيل كل quality gates دون Docker أو خدمة خارجية. أما initialize/health handshake فهو معيار قبول للإصدار اللاحق.

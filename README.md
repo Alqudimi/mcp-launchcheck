@@ -2,7 +2,7 @@
 
 **Diagnose MCP startup before it becomes a mystery.**
 
-`mcp-launchcheck` is a safe, local-first CLI for diagnosing Model Context Protocol server startup and connectivity failures across real developer environments. It checks command resolution, working directories, environment boundaries, bounded process startup, HTTP reachability, and produces a redacted evidence bundle that can be verified or attached to a bug report.
+`mcp-launchcheck` is a safe, local-first CLI for diagnosing Model Context Protocol server startup and connectivity failures across real developer environments. It checks command resolution, working directories, environment boundaries, bounded process startup, HTTP reachability, and produces a redacted evidence bundle that can be verified or attached to a bug report. MCP initialize-handshake probing is planned but is not yet part of the verified 0.1.x implementation.
 
 > It does not replace MCP Inspector, the official conformance suite, or a sandbox. It answers the earlier question: **can this target start and connect in this host environment, and can I prove what failed without leaking secrets?**
 
