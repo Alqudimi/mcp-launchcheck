@@ -115,7 +115,11 @@ def validate_static_config(config: LaunchConfig, root: Path) -> list[CheckResult
 
 
 def probe_stdio(config: LaunchConfig, root: Path) -> list[CheckResult]:
-    if config.transport.kind.value != "stdio" or not config.policy.allow_exec:
+    if (
+        config.transport.kind.value != "stdio"
+        or not config.policy.allow_exec
+        or not config.transport.argv
+    ):
         return []
     cwd = (root / config.transport.cwd).resolve()
     try:
