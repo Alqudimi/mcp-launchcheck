@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import ipaddress
 import os
 import platform
 import shutil
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -197,6 +199,21 @@ def probe_http(config: LaunchConfig) -> list[CheckResult]:
         for key, name in config.transport.headers_env.items()
         if name in os.environ
     }
+    target_error = validate_http_target(config.transport.url)
+    if target_error:
+        return [
+            CheckResult(
+                code="HTTP_TARGET_BLOCKED",
+                status=CheckStatus.FAIL,
+                severity=Severity.ERROR,
+                phase="transport",
+                message=target_error,
+                remediation=(
+                    "Use a public HTTP(S) endpoint or explicitly review the target network policy."
+                ),
+            )
+        ]
+
     request = Request(config.transport.url, headers=headers, method="GET")
     try:
         with urlopen(request, timeout=config.transport.timeout_seconds) as response:
@@ -223,6 +240,33 @@ def probe_http(config: LaunchConfig) -> list[CheckResult]:
             message=f"HTTP endpoint responded with status {status}",
         )
     ]
+
+
+def validate_http_target(url: str) -> str | None:
+    """Reject HTTP targets that could turn the diagnostic into an SSRF proxy."""
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    hostname = parsed.hostname
+    if not hostname:
+        return "HTTP target has no hostname"
+    try:
+        addresses = {
+            info[4][0]
+            for info in socket.getaddrinfo(hostname, parsed.port, type=socket.SOCK_STREAM)
+        }
+    except (OSError, ValueError):
+        return "HTTP target hostname could not be resolved"
+    if not addresses:
+        return "HTTP target hostname resolved to no addresses"
+    for address in addresses:
+        try:
+            ip = ipaddress.ip_address(address)
+        except ValueError:
+            return "HTTP target resolved to an invalid address"
+        if not ip.is_global:
+            return f"HTTP target resolves to non-public address: {address}"
+    return None
 
 
 def _safe_environment(config: LaunchConfig) -> dict[str, str]:
