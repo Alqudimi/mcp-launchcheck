@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import patch
 
+from mcp_launchcheck.adapters.probes import validate_http_target
 from mcp_launchcheck.application.check_service import run_check
 from mcp_launchcheck.application.config_loader import load_config
 
@@ -45,6 +47,28 @@ policy:
     )
     result = run_check(load_config(path), tmp_path)
     assert any(check.code == "INVALID_WORKING_DIRECTORY" for check in result.checks)
+
+
+def test_http_target_rejects_private_resolved_address() -> None:
+    with patch("mcp_launchcheck.adapters.probes.socket.getaddrinfo") as getaddrinfo:
+        getaddrinfo.return_value = [(2, 1, 6, "", ("10.0.0.8", 80))]
+        assert validate_http_target("http://service.internal/mcp") is not None
+
+
+def test_http_target_rejects_unresolvable_hostname() -> None:
+    with patch(
+        "mcp_launchcheck.adapters.probes.socket.getaddrinfo",
+        side_effect=OSError("temporary failure"),
+    ):
+        assert validate_http_target("https://example.invalid/mcp") == (
+            "HTTP target hostname could not be resolved"
+        )
+
+
+def test_http_target_accepts_public_resolved_address() -> None:
+    with patch("mcp_launchcheck.adapters.probes.socket.getaddrinfo") as getaddrinfo:
+        getaddrinfo.return_value = [(2, 1, 6, "", ("93.184.216.34", 80))]
+        assert validate_http_target("https://example.com/mcp") is None
 
 
 def test_network_is_denied_by_default(tmp_path: Path) -> None:
