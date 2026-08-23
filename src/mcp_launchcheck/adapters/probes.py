@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import os
 import platform
+import selectors
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
+from typing import BinaryIO, NamedTuple, cast
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -16,6 +19,107 @@ from ..domain.models import (
     LaunchConfig,
     Severity,
 )
+
+
+class _BoundedProcessResult(NamedTuple):
+    returncode: int | None
+    stdout: bytes
+    stderr: bytes
+    timed_out: bool
+    output_exceeded: bool
+
+
+def _run_bounded(
+    argv: list[str],
+    *,
+    cwd: Path,
+    env: dict[str, str],
+    timeout_seconds: float,
+    max_output_bytes: int,
+) -> _BoundedProcessResult:
+    """Run a process while bounding wall time and combined captured output."""
+    process = subprocess.Popen(
+        argv,
+        cwd=cwd,
+        env=env,
+        shell=False,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert process.stdout is not None
+    assert process.stderr is not None
+    selector = selectors.DefaultSelector()
+    selector.register(process.stdout, selectors.EVENT_READ, "stdout")
+    selector.register(process.stderr, selectors.EVENT_READ, "stderr")
+    buffers = {"stdout": bytearray(), "stderr": bytearray()}
+    total = 0
+    deadline = time.monotonic() + timeout_seconds
+
+    def stop() -> None:
+        if process.poll() is None:
+            process.kill()
+        try:
+            process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+    try:
+        while selector.get_map():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                stop()
+                return _BoundedProcessResult(
+                    process.returncode,
+                    bytes(buffers["stdout"]),
+                    bytes(buffers["stderr"]),
+                    True,
+                    False,
+                )
+            events = selector.select(remaining)
+            if not events:
+                stop()
+                return _BoundedProcessResult(
+                    process.returncode,
+                    bytes(buffers["stdout"]),
+                    bytes(buffers["stderr"]),
+                    True,
+                    False,
+                )
+            for key, _ in events:
+                stream = cast(BinaryIO, key.fileobj)
+                chunk = os.read(stream.fileno(), 65536)
+                if not chunk:
+                    selector.unregister(stream)
+                    stream.close()
+                    continue
+                allowed = max_output_bytes - total
+                if len(chunk) > allowed:
+                    if allowed > 0:
+                        buffers[key.data].extend(chunk[:allowed])
+                    stop()
+                    return _BoundedProcessResult(
+                        process.returncode,
+                        bytes(buffers["stdout"]),
+                        bytes(buffers["stderr"]),
+                        False,
+                        True,
+                    )
+                buffers[key.data].extend(chunk)
+                total += len(chunk)
+        return _BoundedProcessResult(
+            process.wait(),
+            bytes(buffers["stdout"]),
+            bytes(buffers["stderr"]),
+            False,
+            False,
+        )
+    finally:
+        selector.close()
+        for output_stream in (process.stdout, process.stderr):
+            if not output_stream.closed:
+                output_stream.close()
 
 
 def environment_snapshot(config: LaunchConfig) -> EnvironmentSnapshot:
@@ -119,15 +223,12 @@ def probe_stdio(config: LaunchConfig, root: Path) -> list[CheckResult]:
         return []
     cwd = (root / config.transport.cwd).resolve()
     try:
-        completed = subprocess.run(
+        completed = _run_bounded(
             config.transport.argv,
             cwd=cwd,
             env=_safe_environment(config),
-            shell=False,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=config.transport.timeout_seconds,
-            check=False,
+            timeout_seconds=config.transport.timeout_seconds,
+            max_output_bytes=config.transport.max_output_bytes,
         )
     except subprocess.TimeoutExpired:
         return [
@@ -153,6 +254,34 @@ def probe_stdio(config: LaunchConfig, root: Path) -> list[CheckResult]:
         ]
 
     stderr = _redact(completed.stderr, config.policy.redact_patterns)
+    if completed.timed_out:
+        return [
+            CheckResult(
+                code="PROCESS_TIMEOUT",
+                status=CheckStatus.FAIL,
+                severity=Severity.ERROR,
+                phase="process",
+                message="target did not exit within the configured timeout",
+                remediation="Check startup dependencies and increase timeout only when justified.",
+            )
+        ]
+    if completed.output_exceeded:
+        return [
+            CheckResult(
+                code="OUTPUT_LIMIT_EXCEEDED",
+                status=CheckStatus.FAIL,
+                severity=Severity.ERROR,
+                phase="process",
+                message=(
+                    "target output exceeded the configured "
+                    f"{config.transport.max_output_bytes} byte limit"
+                ),
+                evidence_refs=["process.stdout_stderr.truncated"],
+                remediation=(
+                    "Reduce target output or increase max_output_bytes only when justified."
+                ),
+            )
+        ]
     if completed.returncode != 0:
         return [
             CheckResult(

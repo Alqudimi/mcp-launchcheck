@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Enforce the configured `transport.max_output_bytes` budget for stdio probes across stdout and stderr, terminate noisy targets, and report `OUTPUT_LIMIT_EXCEEDED` with bounded evidence.
+
 ## 0.1.0 — 2026-08-16
 
 - Initial MVP for local-first MCP startup and connectivity diagnostics.
