@@ -99,17 +99,30 @@ def validate_static_config(config: LaunchConfig, root: Path) -> list[CheckResult
                 )
             )
 
-    if transport.kind.value == "http" and not config.policy.allow_network:
-        checks.append(
-            CheckResult(
-                code="NETWORK_NOT_ALLOWED",
-                status=CheckStatus.FAIL,
-                severity=Severity.ERROR,
-                phase="policy",
-                message="HTTP probing is disabled by secure default",
-                remediation="Set policy.allow_network: true for a trusted endpoint.",
+    if transport.kind.value == "http":
+        if not config.policy.allow_network:
+            checks.append(
+                CheckResult(
+                    code="NETWORK_NOT_ALLOWED",
+                    status=CheckStatus.FAIL,
+                    severity=Severity.ERROR,
+                    phase="policy",
+                    message="HTTP probing is disabled by secure default",
+                    remediation="Set policy.allow_network: true for a trusted endpoint.",
+                )
             )
-        )
+        for env_name in _missing_header_env(config):
+            checks.append(
+                CheckResult(
+                    code="AUTH_ENV_MISSING",
+                    status=CheckStatus.FAIL,
+                    severity=Severity.ERROR,
+                    phase="environment",
+                    message=f"HTTP header environment variable {env_name!r} is not set",
+                    evidence_refs=["environment.variable_names"],
+                    remediation=f"Define {env_name} in the same environment used by the MCP host.",
+                )
+            )
 
     return checks
 
@@ -192,6 +205,8 @@ def probe_http(config: LaunchConfig) -> list[CheckResult]:
                 remediation="Set transport.url to the MCP endpoint.",
             )
         ]
+    if _missing_header_env(config):
+        return []
     headers = {
         key: os.environ[name]
         for key, name in config.transport.headers_env.items()
@@ -223,6 +238,16 @@ def probe_http(config: LaunchConfig) -> list[CheckResult]:
             message=f"HTTP endpoint responded with status {status}",
         )
     ]
+
+
+def _missing_header_env(config: LaunchConfig) -> list[str]:
+    return sorted(
+        {
+            env_name
+            for env_name in config.transport.headers_env.values()
+            if env_name not in os.environ
+        }
+    )
 
 
 def _safe_environment(config: LaunchConfig) -> dict[str, str]:
