@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+from urllib.request import Request
+
+import pytest
 
 from mcp_launchcheck.application.check_service import run_check
 from mcp_launchcheck.application.config_loader import load_config
@@ -61,3 +64,71 @@ policy:
     )
     result = run_check(load_config(path), tmp_path)
     assert any(check.code == "NETWORK_NOT_ALLOWED" for check in result.checks)
+
+
+def test_missing_http_header_environment_is_reported_without_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = write_config(
+        tmp_path,
+        """schema_version: 1
+name: protected-http
+transport:
+  kind: http
+  url: http://127.0.0.1:9/mcp
+  headers_env:
+    Authorization: MCP_TOKEN
+policy:
+  allow_network: true
+""",
+    )
+
+    def unexpected_probe(*args: object, **kwargs: object) -> None:
+        raise AssertionError("HTTP probe must not run with missing auth environment")
+
+    monkeypatch.delenv("MCP_TOKEN", raising=False)
+    monkeypatch.setattr("mcp_launchcheck.adapters.probes.urlopen", unexpected_probe)
+    result = run_check(load_config(path), tmp_path)
+
+    assert any(check.code == "AUTH_ENV_MISSING" for check in result.checks)
+
+
+def test_http_header_environment_is_passed_to_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = write_config(
+        tmp_path,
+        """schema_version: 1
+name: protected-http
+transport:
+  kind: http
+  url: http://example.test/mcp
+  headers_env:
+    Authorization: MCP_TOKEN
+policy:
+  allow_network: true
+""",
+    )
+
+    class Response:
+        status = 204
+
+        def __enter__(self) -> Response:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    captured: dict[str, Request] = {}
+
+    def fake_probe(request: Request, **kwargs: object) -> Response:
+        captured["request"] = request
+        return Response()
+
+    monkeypatch.setenv("MCP_TOKEN", "secret-value")
+    monkeypatch.setattr("mcp_launchcheck.adapters.probes.urlopen", fake_probe)
+    result = run_check(load_config(path), tmp_path)
+
+    assert result.status == "PASS"
+    assert any(check.code == "HTTP_REACHABLE" for check in result.checks)
+    assert captured["request"].get_header("Authorization") == "secret-value"

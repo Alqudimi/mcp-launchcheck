@@ -44,7 +44,7 @@ reports:
   formats: [terminal, json]
 ```
 
-For HTTP, use `transport.kind: http`, set `transport.url`, and opt in with `policy.allow_network: true`. Put header names in `headers_env`; never put token values in YAML.
+For HTTP, use `transport.kind: http`, set `transport.url`, and opt in with `policy.allow_network: true`. Put header names in `headers_env`; never put token values in YAML. Each referenced environment variable must be present before probing; otherwise the run reports `AUTH_ENV_MISSING` and does not send the request.
 
 ## Output and exit codes
 
@@ -58,7 +58,7 @@ Each run creates `result.json`, `environment.json`, `notes.txt`, and `manifest.s
 | 4 | Target launch or transport failed |
 | 5 | Unexpected internal failure |
 
-Common reason codes include `COMMAND_NOT_RESOLVED`, `ENVIRONMENT_NAME_MISSING`, `INVALID_WORKING_DIRECTORY`, `PROCESS_TIMEOUT`, `PROCESS_EXIT_FAILURE`, `HTTP_UNREACHABLE`, and `BUNDLE_DIGEST_MISMATCH`.
+Common reason codes include `COMMAND_NOT_RESOLVED`, `ENVIRONMENT_NAME_MISSING`, `AUTH_ENV_MISSING`, `INVALID_WORKING_DIRECTORY`, `PROCESS_TIMEOUT`, `PROCESS_EXIT_FAILURE`, `HTTP_UNREACHABLE`, and `BUNDLE_DIGEST_MISMATCH`.
 
 ## Security boundaries
 
