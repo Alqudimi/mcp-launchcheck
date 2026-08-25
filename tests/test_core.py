@@ -71,3 +71,19 @@ def test_bundle_tampering_is_detected(tmp_path: Path) -> None:
     assert not verify_bundle(bundle)
     assert "do-not-write" not in (bundle / "notes.txt").read_text(encoding="utf-8")
     json.loads((bundle / "result.json").read_text(encoding="utf-8"))
+
+
+def test_empty_manifest_is_rejected(tmp_path: Path) -> None:
+    result = RunResult(status="PASS", target="fixture", checks=[])
+    environment = EnvironmentSnapshot(
+        platform="test",
+        python="3.12",
+        cwd=".",
+        executable="python",
+        available_commands={},
+        available_environment_names=[],
+    )
+    bundle = write_bundle(tmp_path, result, environment, [])
+    (bundle / "manifest.sha256").write_text("", encoding="utf-8")
+
+    assert not verify_bundle(bundle)
