@@ -9,6 +9,8 @@ from uuid import uuid4
 
 from ..domain.models import EnvironmentSnapshot, RunResult
 
+_BUNDLE_FILES = frozenset({"environment.json", "notes.txt", "result.json"})
+
 
 class BundleError(ValueError):
     """Raised when an evidence bundle cannot be written or verified."""
@@ -51,8 +53,19 @@ def verify_bundle(path: Path) -> bool:
     if not manifest.is_file():
         raise BundleError(f"manifest does not exist: {manifest}")
     try:
+        entries: dict[str, str] = {}
         for line in manifest.read_text(encoding="utf-8").splitlines():
             digest, name = line.split("  ", maxsplit=1)
+            if name not in _BUNDLE_FILES or name in entries:
+                return False
+            if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
+                return False
+            entries[name] = digest
+
+        if set(entries) != _BUNDLE_FILES:
+            return False
+
+        for name, digest in entries.items():
             actual = hashlib.sha256((path / name).read_bytes()).hexdigest()
             if actual != digest:
                 return False
